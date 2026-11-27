@@ -393,70 +393,90 @@ struct WaterfallRow: View {
     @State private var drawn = false
     @State private var hover = false
 
+    // Split into small pieces so older Swift compilers (Xcode 16 on CI) can type-check it in time.
+    private var offset: Double { max(0, req.startDate.timeIntervalSince(start) * 1000) }
+    private var dur: Double { req.durationMs ?? Date().timeIntervalSince(req.received) * 1000 }
+    private var ttfbFrac: Double { req.ttfbMs.map { min(1, $0 / max(dur, 0.001)) } ?? 1 }
+    private var barColor: Color { Theme.duration(req.durationMs) }
+
+    private var helpText: String {
+        var t: String = "+\(Fmt.ms(offset)) · \(req.statusLabel) · TTFB \(Fmt.ms(req.ttfbMs))"
+        if let f = req.appFrame { t += " · from \(f.short)" }
+        if req.attribution == .estimated { t += " · screen estimated from timing" }
+        return t + " · click to open in Network"
+    }
+
     var body: some View {
-        let offset = max(0, req.startDate.timeIntervalSince(start) * 1000)
-        let dur = req.durationMs ?? Date().timeIntervalSince(req.received) * 1000
-        let ttfbFrac = req.ttfbMs.map { min(1, $0 / max(dur, 0.001)) } ?? 1
         HStack(spacing: 10) {
             MethodBadge(method: req.method)
-            VStack(alignment: .leading, spacing: 1) {
-                Text((req.attribution == .estimated ? "≈ " : "") + req.path)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(req.isError ? Color(hex: 0xFFB4BC) : Theme.text1)
-                    .opacity(req.attribution == .estimated ? 0.65 : 1)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if let f = req.appFrame {
-                    Text("\(f.method) · \(f.fileName)")
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(Theme.purple.opacity(0.8))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            .frame(width: 230, alignment: .leading)
-            GeometryReader { g in
-                let x = g.size.width * CGFloat(offset / span)
-                let w = max(4, g.size.width * CGFloat(dur / span))
-                ZStack(alignment: .leading) {
-                    ForEach(1..<4, id: \.self) { i in
-                        Rectangle().fill(Color.white.opacity(0.04)).frame(width: 1)
-                            .offset(x: g.size.width * CGFloat(i) / 4)
-                    }
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Theme.duration(req.durationMs).opacity(0.45)).frame(width: w * CGFloat(ttfbFrac))
-                        Rectangle().fill(Theme.duration(req.durationMs))
-                    }
-                    .frame(width: drawn ? w : 0, height: 10)
-                    .clipShape(Capsule())
-                    .shadow(color: Theme.duration(req.durationMs).opacity(hover ? 0.7 : 0.3), radius: hover ? 8 : 4)
-                    .offset(x: x)
-                    .opacity(req.phase == .pending ? 0.5 : 1)
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: 20)
-            HStack(spacing: 4) {
-                if req.isError { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.red).font(.system(size: 9)) }
-                Text(req.phase == .pending ? "…" : Fmt.ms(req.durationMs))
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.duration(req.durationMs))
-            }
-            .frame(width: 64, alignment: .trailing)
+            label.frame(width: 230, alignment: .leading)
+            GeometryReader { g in bar(width: g.size.width) }
+                .frame(height: 20)
+            durationLabel.frame(width: 64, alignment: .trailing)
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(hover ? 0.05 : 0)))
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
-        .help("+\(Fmt.ms(offset)) · \(req.statusLabel) · TTFB \(Fmt.ms(req.ttfbMs))"
-              + (req.appFrame.map { " · from \($0.short)" } ?? "")
-              + (req.attribution == .estimated ? " · screen estimated from timing" : "")
-              + " · click to open in Network")
+        .help(helpText)
         .onAppear {
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.72).delay(Double(min(index, 24)) * 0.045)) { drawn = true }
+            let delay: Double = Double(min(index, 24)) * 0.045
+            withAnimation(.spring(response: 0.7, dampingFraction: 0.72).delay(delay)) { drawn = true }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.75), value: req.durationMs)
+    }
+
+    private var label: some View {
+        let estimated: Bool = req.attribution == .estimated
+        return VStack(alignment: .leading, spacing: 1) {
+            Text((estimated ? "≈ " : "") + req.path)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(req.isError ? Color(hex: 0xFFB4BC) : Theme.text1)
+                .opacity(estimated ? 0.65 : 1)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let f = req.appFrame {
+                Text("\(f.method) · \(f.fileName)")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(Theme.purple.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+
+    private func bar(width total: CGFloat) -> some View {
+        let x: CGFloat = total * CGFloat(offset / span)
+        let w: CGFloat = max(4, total * CGFloat(dur / span))
+        let ttfbW: CGFloat = w * CGFloat(ttfbFrac)
+        return ZStack(alignment: .leading) {
+            ForEach(1..<4, id: \.self) { i in
+                Rectangle().fill(Color.white.opacity(0.04)).frame(width: 1)
+                    .offset(x: total * CGFloat(i) / 4)
+            }
+            HStack(spacing: 0) {
+                Rectangle().fill(barColor.opacity(0.45)).frame(width: ttfbW)
+                Rectangle().fill(barColor)
+            }
+            .frame(width: drawn ? w : 0, height: 10)
+            .clipShape(Capsule())
+            .shadow(color: barColor.opacity(hover ? 0.7 : 0.3), radius: hover ? 8 : 4)
+            .offset(x: x)
+            .opacity(req.phase == .pending ? 0.5 : 1)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var durationLabel: some View {
+        HStack(spacing: 4) {
+            if req.isError {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.red).font(.system(size: 9))
+            }
+            Text(req.phase == .pending ? "…" : Fmt.ms(req.durationMs))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(barColor)
+        }
     }
 }
