@@ -1,0 +1,23 @@
+{
+  "package": "@scope/components",
+  "version": "1.0.0",
+  "docsBase": "https://docs.example.com/components",
+  "v2": {
+    "Button": {
+      "module": "components-v2/button",
+      "import": "@scope/components/v2",
+      "propsType": "ButtonProps",
+      "props": [{ "name": "label", "type": "string", "optional": false, "doc": "Button text" }],
+      "docsPath": "components/actions/button",
+      "docsVerified": false
+    }
+  },
+  "v1": {
+    "OldButton": {
+      "module": "components/button",
+      "import": "@scope/components",
+      "props": [],
+      "migration": { "v2": ["Button"], "confidence": "high", "note": "Example migration hint" }
+    }
+  }
+}
