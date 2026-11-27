@@ -53,6 +53,15 @@ On connect, the inspector evaluates a small script inside the app. It wraps the 
 
 Shortcuts: ⌘1–4 switch tabs · ⌘R captures layout · ⌘I inspect mode · ⌘K clears captured data · ⇧⌘E exports a JSONL capture.
 
+## Releases
+Push a tag and GitHub Actions builds the DMG and attaches it to a GitHub release (`.github/workflows/release.yml`):
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+You can also run **Actions → Release DMG → Run workflow** with a version. The build is ad-hoc signed (not notarized), so the first launch needs right-click → Open.
+
 ## Claude / credentials
 The Claude panel runs your own local `claude` CLI; the app stores no tokens or API keys. Sign in once with **Settings → Claude → Sign in…**
 (OAuth, `claude /login`) or use whatever login/API key your CLI already has. Set a profile dir to use a different account. Set the working directory to your project folder (no default is assumed).

@@ -1,0 +1,53 @@
+name: Release DMG
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (e.g. 1.0.1). Creates/updates release v<version>.'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: v
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then V="${GITHUB_REF_NAME#v}"; else V="${{ inputs.version }}"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+
+      - name: Select Xcode (Swift 6)
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)" && swift --version
+
+      - name: Build DMG
+        env:
+          APP_VERSION: ${{ steps.v.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./make-dmg.sh
+
+      - name: Check no private catalog is packaged
+        run: |
+          M=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -mountpoint "$M" build/RNInspector-*.dmg
+          if find "$M" -name '*.json' | grep -q .; then echo "JSON found inside DMG"; exit 1; fi
+          hdiutil detach -quiet "$M"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/RNInspector-*.dmg --clobber
+          else
+            gh release create "$TAG" build/RNInspector-*.dmg --title "RN Inspector $TAG" --generate-notes --target "$GITHUB_SHA"
+          fi
